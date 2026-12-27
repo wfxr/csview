@@ -8,7 +8,7 @@ use cli::App;
 use csv::{ErrorKind, ReaderBuilder};
 use std::{
     fs::File,
-    io::{self, BufWriter, IsTerminal, Read},
+    io::{self, BufWriter, IsTerminal, Seek},
     process,
 };
 use table::TablePrinter;
@@ -86,17 +86,24 @@ fn try_main() -> anyhow::Result<()> {
 
     let stdout = io::stdout();
     let wtr = &mut BufWriter::new(stdout.lock());
-    let rdr = ReaderBuilder::new()
+    let mut reader = ReaderBuilder::new();
+    reader
         .delimiter(if tsv { b'\t' } else { delimiter as u8 })
-        .has_headers(!no_headers)
-        .from_reader(match file {
-            Some(path) => Box::new(File::open(path)?) as Box<dyn Read>,
-            None if io::stdin().is_terminal() => bail!("no input file specified (use -h for help)"),
-            None => Box::new(io::stdin()),
-        });
-
-    let sniff = if sniff == 0 { usize::MAX } else { sniff };
-    let table = TablePrinter::new(rdr, sniff, number)?;
+        .has_headers(!no_headers);
+    let sniff_rows = if sniff == 0 { usize::MAX } else { sniff };
+    let table = match file {
+        Some(path) => {
+            let mut file = File::open(path)?;
+            if sniff == 0 && file.metadata().is_ok_and(|metadata| metadata.is_file()) && file.stream_position().is_ok()
+            {
+                TablePrinter::new_two_pass(&reader, file, number)?
+            } else {
+                TablePrinter::new(reader.from_reader(file), sniff_rows, number)?
+            }
+        }
+        None if io::stdin().is_terminal() => bail!("no input file specified (use -h for help)"),
+        None => TablePrinter::new(reader.from_reader(io::stdin()), sniff_rows, number)?,
+    };
     table.writeln(wtr, &table_style(style, padding, indent, header_align, body_align))?;
     Ok(())
 }

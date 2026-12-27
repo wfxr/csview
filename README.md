@@ -62,6 +62,12 @@ $ head /etc/passwd | csview -H -d:
 
 Run `csview --help` to view detailed usage.
 
+By default, column widths are based on the first 1,000 data rows, so wider
+values later in the file can be truncated. Use `csview --sniff 0 large.csv`
+to size the columns from all rows. For a regular seekable file, csview reads
+the file twice so it can print the table without keeping all rows in memory.
+With piped input, `--sniff 0` buffers the rows before printing.
+
 ### Installation
 
 #### On Arch Linux
